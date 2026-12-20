@@ -257,5 +257,12 @@
     "post_id": null,
     "chars": 0,
     "error": "LinkedIn rejected the access token"
+  },
+  {
+    "timestamp": "2026-12-20T05:27:59+00:00",
+    "success": false,
+    "post_id": null,
+    "chars": 0,
+    "error": "LinkedIn rejected the access token"
   }
 ]
