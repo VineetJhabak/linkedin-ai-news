@@ -21,8 +21,8 @@ import requests
 API = "https://api.linkedin.com/v2"
 MAX_CHARS = 3000
 TOKEN_HELP = (
-    "Your LinkedIn access token has expired or is not valid. LinkedIn tokens "
-    "only last about 60 days, so this needs doing every two months.\n\n"
+    "A new LinkedIn access token is needed. LinkedIn tokens only last about "
+    "60 days, so this needs doing every two months.\n\n"
     "**How to fix (5 minutes):**\n"
     "1. Open https://www.linkedin.com/developers/tools/oauth/token-generator\n"
     "2. Pick your app, tick `openid`, `profile` and `w_member_social`, "
@@ -79,11 +79,34 @@ def normalise_urn(value):
     return f"urn:li:person:{value.split(':')[-1]}"
 
 
+def token_problem(resp):
+    """Say exactly why LinkedIn refused the token, using its own error code."""
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    code = str(body.get("code") or body.get("serviceErrorCode") or "")
+    message = str(body.get("message") or "")
+    seen = f"{code} {message}".upper()
+    if "EXPIRED" in seen or "65602" in seen:
+        reason = "The LinkedIn access token has expired"
+    elif "REVOKED" in seen or "65601" in seen:
+        reason = "The LinkedIn access token was revoked"
+    elif "INVALID" in seen or "65600" in seen:
+        reason = "The saved LinkedIn access token is not a valid token"
+    else:
+        reason = "LinkedIn rejected the access token"
+    return reason, TOKEN_HELP + f"\nLinkedIn said: `{resp.status_code} {code} {message[:200]}`"
+
+
 def resolve_author(token, configured_id):
     """
     Ask LinkedIn who owns the token. This both validates the token and gives
     the exact author ID, so a mistyped LINKEDIN_PERSON_ID secret cannot break posting.
     """
+    rejected = []
     for path, key in (("/userinfo", "sub"), ("/me", "id")):
         try:
             r = requests.get(f"{API}{path}", headers={"Authorization": f"Bearer {token}"}, timeout=30)
@@ -91,12 +114,17 @@ def resolve_author(token, configured_id):
             print(f"⚠️ Could not reach LinkedIn ({path}): {e}")
             continue
         if r.status_code == 401:
-            fail("LinkedIn rejected the access token", TOKEN_HELP)
+            # Only give up once both endpoints refuse, so one odd answer cannot block posting
+            rejected.append(r)
+            continue
         if r.status_code == 200 and r.json().get(key):
             urn = f"urn:li:person:{r.json()[key]}"
             print("✅ Token is valid — author ID confirmed by LinkedIn")
             return urn
         print(f"ℹ️ {path} returned {r.status_code} (token lacks the profile permission)")
+
+    if len(rejected) == 2:
+        fail(*token_problem(rejected[0]))
 
     urn = normalise_urn(configured_id)
     if not urn:
@@ -184,7 +212,7 @@ def explain(resp):
     """Turn a LinkedIn error response into advice a non-developer can follow."""
     body = resp.text[:400]
     if resp.status_code == 401:
-        return "LinkedIn rejected the access token", TOKEN_HELP
+        return token_problem(resp)
     if resp.status_code == 403:
         return (
             "LinkedIn says this token is not allowed to post",
