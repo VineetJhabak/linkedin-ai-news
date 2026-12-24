@@ -93,9 +93,28 @@ jobs:
             printf '### A step failed before posting\n\nOpen the run log to see which step failed.\n' > failure_reason.md
           fi
           printf '\n---\nRun log: %s\n' "$RUN_URL" >> failure_reason.md
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          # One reminder a week is enough; do not comment on every daily failure
+          recent=""
           if [ -n "$existing" ]; then
+            since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+            recent=$(gh api "repos/$GITHUB_REPOSITORY/issues/$existing/comments?since=$since&per_page=1" --jq '.[0].id // empty')
+          fi
+          if [ -n "$recent" ]; then
+            echo "Issue #$existing already has a reminder from the last 7 days"
+          elif [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file failure_reason.md
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file failure_reason.md
           fi
+
+      - name: Close the issue once posting works again
+        if: success() && !inputs.dry_run
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="LinkedIn auto-poster needs attention"
+          for n in $(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number --jq '.[].number'); do
+            gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "Posting works again."
+          done
