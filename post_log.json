@@ -341,5 +341,12 @@
     "post_id": null,
     "chars": 0,
     "error": "The LinkedIn access token has expired"
+  },
+  {
+    "timestamp": "2026-12-31T06:59:59+00:00",
+    "success": false,
+    "post_id": null,
+    "chars": 0,
+    "error": "The LinkedIn access token has expired"
   }
 ]
